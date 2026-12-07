@@ -1,4 +1,3 @@
-[README (1).md](https://github.com/user-attachments/files/35994143/README.1.md)
 # Would They Have Come Anyway? Replication and Prediction of Gym Attendance in the StepUp Megastudy
 
 When a gym member shows up after receiving a reward, how much of that visit is the reward's doing? This repository contains the code for our project on the StepUp megastudy (Milkman et al., 2021), in which 61,293 gym members were randomly assigned to four-week programs. We reproduce one published program effect and ask how well a member's own attendance history predicts what they do next.
