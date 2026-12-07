@@ -1,4 +1,3 @@
-[data_README.md](https://github.com/user-attachments/files/35994188/data_README.md)
 # Data
 
 The data files are **not included** in this repository. Download `pptdata.csv` from the authors' repository on the Open Science Framework (link below) into this folder, then run `Rscript code/00_data_preparation.R` from the repository root. It creates the two tables below, which the analysis scripts read:
