@@ -1,0 +1,19 @@
+# Data files are not tracked (see data/README.md)
+data/*.rds
+data/*.csv
+data/*.zip
+
+# Generated results
+results/*
+!results/.gitkeep
+
+# R session files
+.RData
+.Rhistory
+.Rproj.user/
+
+# Notebook, Python, and system files
+.ipynb_checkpoints/
+__pycache__/
+__MACOSX/
+.DS_Store

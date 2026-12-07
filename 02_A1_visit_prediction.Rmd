@@ -1,0 +1,219 @@
+---
+title: "A1: Predicting Gym Visits During the Program"
+output:
+  pdf_document:
+    latex_engine: xelatex
+---
+
+```{r setup, include=TRUE}
+knitr::opts_chunk$set(echo = TRUE)
+# Load the member-level dataset before fitting the models.
+# The file is read from the repository's data/ folder (see data/README.md).
+data_dir <- if (dir.exists("data")) "data" else file.path("..", "data")
+member_file <- file.path(data_dir, "table_B_members.rds")
+if (!file.exists(member_file)) {
+  stop("Put table_B_members.rds in the data/ folder of the repository.")
+}
+members <- readRDS(member_file)
+# Task 3: Predict total gym visits during intervention weeks 1–4
+
+# 1. Select eligible members and use the team's train/test split ----
+
+visit <- subset(members, use_visit_prediction)
+train <- subset(visit, prediction_split == "train")
+test  <- subset(visit, prediction_split == "test")
+
+model_columns <- c(
+  "pre4_mean_visits",
+  "pre4_trailing_zero_weeks",
+  "during4_total_visits"
+)
+
+stopifnot(
+  nrow(train) > 0,
+  nrow(test) > 0,
+  nrow(train) + nrow(test) == nrow(visit),
+  !anyDuplicated(visit$participant_id),
+  all(visit$is_baseline),
+  all(complete.cases(visit[model_columns]))
+)
+
+cat("Training members:", nrow(train), "\n")
+cat("Test members:", nrow(test), "\n")
+
+# 2. Fit the models on the training set ----
+
+# M0 uses mean weekly visits over the four weeks before the intervention.
+formula_m0 <- during4_total_visits ~ pre4_mean_visits
+
+# M1 also uses the number of consecutive weeks without a visit
+# immediately before the intervention.
+formula_m1 <- during4_total_visits ~
+  pre4_mean_visits + pre4_trailing_zero_weeks
+
+poisson_m0 <- glm(formula_m0, data = train, family = poisson())
+poisson_m1 <- glm(formula_m1, data = train, family = poisson())
+
+# Check for overdispersion in the Poisson models.
+pearson_dispersion <- function(model) {
+  sum(residuals(model, type = "pearson")^2) / df.residual(model)
+}
+
+cat("\nPoisson Pearson dispersion on the training set\n")
+print(round(c(
+  M0 = pearson_dispersion(poisson_m0),
+  M1 = pearson_dispersion(poisson_m1)
+), 3))
+
+# Fit negative binomial models for the primary analysis.
+nb_m0 <- MASS::glm.nb(formula_m0, data = train)
+nb_m1 <- MASS::glm.nb(formula_m1, data = train)
+
+# 3. Compare mean absolute error on the same test members ----
+
+test_absolute_error <- function(model) {
+  predicted <- predict(model, newdata = test, type = "response")
+  abs(test$during4_total_visits - predicted)
+}
+
+errors <- cbind(
+  Poisson_M0 = test_absolute_error(poisson_m0),
+  Poisson_M1 = test_absolute_error(poisson_m1),
+  NB_M0 = test_absolute_error(nb_m0),
+  NB_M1 = test_absolute_error(nb_m1)
+)
+
+mae <- colMeans(errors)
+
+results <- data.frame(
+  Model = c("Poisson", "Negative binomial"),
+  M0_MAE = unname(mae[c("Poisson_M0", "NB_M0")]),
+  M1_MAE = unname(mae[c("Poisson_M1", "NB_M1")])
+)
+results$MAE_reduction <- results$M0_MAE - results$M1_MAE
+
+cat("\nTest-set results (in gym visits)\n")
+print(results, digits = 4, row.names = FALSE)
+
+# 4. Compute a paired bootstrap interval for the MAE reduction ----
+
+# Each difference comes from the same member's two prediction errors.
+# A positive difference means that M1 made a smaller error.
+improvement <- errors[, "NB_M0"] - errors[, "NB_M1"]
+
+set.seed(5291)
+boot_improvement <- replicate(
+  10000,
+  mean(sample(improvement, size = length(improvement), replace = TRUE))
+)
+
+ci <- quantile(boot_improvement, probs = c(0.025, 0.975))
+reduction_pct <- 100 * mean(improvement) / mae[["NB_M0"]]
+
+cat(sprintf(
+  "\nNegative binomial MAE reduction: %.3f visits (%.1f%%)\n",
+  mean(improvement), reduction_pct
+))
+cat(sprintf(
+  "95%% paired bootstrap interval: [%.3f, %.3f] visits\n",
+  ci[[1]], ci[[2]]
+))
+
+# 5. Plot the test-set MAE for the primary analysis ----
+
+plot_mae <- mae[c("NB_M0", "NB_M1")]
+
+positions <- barplot(
+  plot_mae,
+  names.arg = c("M0\nHistorical average", "M1\n+ Recent absence"),
+  col = c("#6F8CA8", "#23856D"),
+  ylim = c(0, max(plot_mae) * 1.25),
+  ylab = "Test MAE (gym visits)",
+  main = "Predicting gym visits during weeks 1–4",
+  sub = sprintf("Negative binomial regression | Test n = %d", nrow(test))
+)
+
+text(positions, plot_mae, labels = sprintf("%.2f", plot_mae), pos = 3)
+```
+```{r direction-a-extension, fig.width=8, fig.height=5}
+# Direction A extension: add a historical carry-forward baseline
+
+# M00 predicts the next four-week total using the previous four-week total.
+# The historical mean is measured in visits per week, so multiply by four.
+m00_prediction <- 4 * test$pre4_mean_visits
+m00_mae <- mean(abs(test$during4_total_visits - m00_prediction))
+
+# Compare both regression families on the same test members.
+# A positive reduction means a lower MAE.
+m0_mae <- unname(mae[c("Poisson_M0", "NB_M0")])
+m1_mae <- unname(mae[c("Poisson_M1", "NB_M1")])
+
+comparison <- data.frame(
+  Model = c("Poisson", "Negative binomial"),
+  `M00 MAE` = rep(m00_mae, 2),
+  `M0 MAE` = m0_mae,
+  `M1 MAE` = m1_mae,
+  `MAE reduction (M00 to M0)` = m00_mae - m0_mae,
+  `MAE reduction (M00 to M1)` = m00_mae - m1_mae,
+  `MAE reduction (M0 to M1)` = m0_mae - m1_mae,
+  check.names = FALSE
+)
+
+knitr::kable(
+  comparison,
+  digits = 3,
+  caption = sprintf("Direction A test-set results in gym visits (n = %d).",
+                    nrow(test))
+)
+
+# Redraw the primary comparison with room for both value labels.
+plot_mae <- unname(mae[c("NB_M0", "NB_M1")])
+original_par <- par(mar = c(6.5, 4.7, 4, 1.5))
+
+positions <- barplot(
+  plot_mae,
+  names.arg = c("M0\nHistorical average", "M1\n+ Recent absence"),
+  col = c("#6F8CA8", "#23856D"),
+  border = NA,
+  ylim = c(0, 1.35 * max(plot_mae)),
+  ylab = "Test MAE (gym visits)",
+  main = "Predicting gym visits during weeks 1-4",
+  las = 1
+)
+
+text(
+  x = positions,
+  y = plot_mae,
+  labels = sprintf("%.2f", plot_mae),
+  pos = 3
+)
+
+mtext(
+  sprintf("Negative binomial regression | Test n = %d", nrow(test)),
+  side = 1, line = 4.5, cex = 0.85
+)
+
+par(original_par)
+```
+## Direction A — Predicting Gym Visits During Weeks 1–4
+
+### Analysis
+
+We examined whether recent absences improved predictions of total gym visits during the four-week intervention among members in the baseline program. We fitted two models using 2,451 training members and evaluated both models on the same 613 held-out members. Model M0 used the average weekly number of visits during the four weeks before the intervention. Model M1 also included the number of consecutive weeks without a visit immediately before the intervention. We evaluated predictions using mean absolute error (MAE), measured in gym visits over the four-week period.
+
+The Poisson models had training-set Pearson dispersion statistics of 3.630 for M0 and 3.812 for M1. Both values were well above 1, indicating overdispersion relative to the Poisson model. We therefore used negative binomial regression for the primary analysis and reported the Poisson results as a comparison.
+
+### Results
+
+| Regression model | M0 test MAE | M1 test MAE | Reduction in MAE |
+|---|---:|---:|---:|
+| Poisson | 3.240 | 2.839 | 0.400 |
+| Negative binomial | 3.589 | 2.877 | 0.712 |
+
+In the primary negative binomial analysis, adding recent absences reduced test MAE from 3.589 to 2.877 visits. This corresponds to an average improvement of 0.712 visits per member, or a 19.8% reduction in prediction error. The 95% paired bootstrap confidence interval for the reduction was 0.482 to 0.970 visits. We calculated this interval by resampling test members and keeping each member’s two prediction errors paired.
+
+The Poisson models showed the same pattern. Adding recent absences reduced MAE by 0.400 visits, and Poisson M1 had the lowest absolute test MAE among the four fitted models. The improvement from M0 to M1 in both regression families shows that recent absences provided additional predictive information beyond the historical average.
+
+### Conclusion
+
+For members in the baseline program, knowing how recently they had stopped visiting helped predict how often they would attend during the next four weeks. In the primary analysis, adding recent absence history reduced the average prediction error by about **0.71 visits per member**. This finding describes the predictive value of recent absences within the baseline program.
