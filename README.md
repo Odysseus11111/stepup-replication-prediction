@@ -1,3 +1,4 @@
+[README (1).md](https://github.com/user-attachments/files/35994143/README.1.md)
 # Would They Have Come Anyway? Replication and Prediction of Gym Attendance in the StepUp Megastudy
 
 When a gym member shows up after receiving a reward, how much of that visit is the reward's doing? This repository contains the code for our project on the StepUp megastudy (Milkman et al., 2021), in which 61,293 gym members were randomly assigned to four-week programs. We reproduce one published program effect and ask how well a member's own attendance history predicts what they do next.
@@ -17,7 +18,7 @@ When a gym member shows up after receiving a reward, how much of that visit is t
 .
 ├── README.md
 ├── code/
-│   ├── 00_data_preparation.R          # derived measures and the member-level split
+│   ├── 00_data_preparation.R          # builds both data tables from pptdata.csv
 │   ├── 01_replication.R               # Q1: replication of the published contrast
 │   ├── 02_A1_visit_prediction.Rmd     # Q2: Poisson and negative binomial models
 │   ├── 03_A1_sensitivity.R            # Q2: baseline checks, RMSE, benchmark
@@ -33,19 +34,23 @@ When a gym member shows up after receiving a reward, how much of that visit is t
 
 ## Data
 
-The data are not included. See [`data/README.md`](data/README.md) for the files to download and where to put them.
+The data are not included. Download `pptdata.csv`, the member-week file released by the study authors, into `data/` and run `00_data_preparation.R` first; it builds the two tables that every other script reads. See [`data/README.md`](data/README.md) for the download link and what each variable means.
 
 ## Requirements
 
-- **R**, with the packages `data.table`, `lfe`, `MASS`, `glmnet`, `survival`, `sandwich`, and `rmarkdown` (`splines` ships with R)
+- **R** 3.6 or later, with the packages `data.table`, `lfe`, `MASS`, `glmnet`, `survival`, `sandwich`, and `rmarkdown` (`splines` ships with R)
 - **Jupyter** with the R kernel (`IRkernel`) for the notebook
 - **Python 3** with `numpy`, `pandas`, and `matplotlib` for the figures
+- At least 8 GB of RAM for `01_replication.R`, which fits a fixed-effects model to about 3 million member-weeks
 
 ## How to run
 
-Run each command from the repository root after placing the data in `data/`:
+Run each command from the repository root, in this order, after placing `pptdata.csv` in `data/`:
 
 ```bash
+# Data: builds data/table_A_weekly.rds and data/table_B_members.rds
+Rscript code/00_data_preparation.R
+
 # Q1: replication
 Rscript code/01_replication.R data/table_A_weekly.rds \
   "Planning, Reminders & Micro-Incentives to Exercise" \
@@ -65,14 +70,18 @@ jupyter nbconvert --to notebook --execute code/05_B2_C_supplementary.ipynb --out
 python code/06_figures.py
 ```
 
-`00_data_preparation.R` shows how the derived measures and the training/test split were constructed from the original `pptdata.csv`; the other scripts use the prepared tables directly. All random steps use fixed seeds.
+`00_data_preparation.R` must run first. If `pptdata.csv` is not in `data/` but `table_A_weekly.rds` is, it builds the member table from the member-week table. All random steps use fixed seeds.
+
+## Checks
+
+We ran the whole sequence once in a fresh copy of this repository (R 4.5.3). Starting from the member-week table, `00_data_preparation.R` reproduced our member table exactly, including the training/test split, and the analysis scripts then ran in the order above and reproduced the tables and figures in the paper. The conversion from `pptdata.csv` was tested on a CSV export of the member-week table, because the original download was not part of that check. The notebook's code was run as a script there.
 
 ## Where each result appears in the paper
 
 | Script | Paper |
 | --- | --- |
 | `00_data_preparation.R` | Section 2.1, Appendix A |
-| `01_replication.R` | Section 3.1.1, Table 2 |
+| `01_replication.R` | Section 3.1.1, Table 2, Section 4.1 (scale of the estimate) |
 | `02_A1_visit_prediction.Rmd` | Section 3.1.3, Table 3 |
 | `03_A1_sensitivity.R` | Table 3 (RMSE and benchmark), Section 3.2.2, Table 6 |
 | `04_B1_continued_attendance.R` | Sections 3.1.4 and 3.2.3, Tables 4, 7, and 8, Appendix B |
