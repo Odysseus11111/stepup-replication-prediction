@@ -87,3 +87,9 @@ comparison <- data.frame(
 
 print(comparison, digits = 7, row.names = FALSE)
 print(setNames(ci, c("95% CI lower", "95% CI upper")), digits = 7)
+
+# Scale for the estimate (Section 4.1): unweighted mean visits per week among
+# Basic Scheme members during the four program weeks.
+basic_mean <- weekly[exp_condition == basic_label & week %in% 1:4, mean(visits)]
+cat(sprintf("Basic Scheme mean visits per week, weeks 1-4 (unweighted): %.4f\n", basic_mean))
+cat(sprintf("Estimate as a share of that mean: %.1f%%\n", 100 * estimate / basic_mean))
